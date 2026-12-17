@@ -30,18 +30,26 @@ jobs:
           mkdir -p extracted_project
           unzip -o "robot-wajah" -d extracted_project
 
-      - name: Find Gradle root & build APK
+      - name: Find Android Root & Build APK
         run: |
-          GRADLE_FILE=$(find extracted_project -maxdepth 4 \( -name "settings.gradle.kts" -o -name "settings.gradle" -o -name "build.gradle.kts" -o -name "build.gradle" \) | head -n 1)
-          echo "Found Gradle file: $GRADLE_FILE"
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "Tidak ada file Gradle di dalam Zip!"
+          GRADLE_ROOT=""
+          for f in $(find extracted_project -maxdepth 5 -name "gradlew" -o -name "settings.gradle.kts" -o -name "settings.gradle" -o -name "build.gradle.kts" -o -name "build.gradle"); do
+            dir=$(dirname "$f")
+            if [ -d "$dir/app" ]; then
+              GRADLE_ROOT="$dir"
+              break
+            fi
+          done
+
+          if [ -z "$GRADLE_ROOT" ]; then
+            echo "Root proyek Android (folder yang berisi Gradle + app/) tidak ditemukan."
             find extracted_project -maxdepth 4
             exit 1
           fi
-          GRADLE_DIR=$(dirname "$GRADLE_FILE")
-          echo "Gradle root directory: $GRADLE_DIR"
-          cd "$GRADLE_DIR"
+
+          echo "Root proyek ditemukan di: $GRADLE_ROOT"
+          cd "$GRADLE_ROOT"
+
           if [ -f "./gradlew" ]; then
             chmod +x ./gradlew
             ./gradlew assembleDebug --stacktrace
