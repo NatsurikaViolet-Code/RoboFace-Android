@@ -1,64 +1,79 @@
-name: Build APK from ZIP
+name: Build APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Buka ZIP proyek
+        run: |
+          if [ -f robot-wajah.zip ]; then unzip -q -o robot-wajah.zip -d .; fi
+          # buang blok yang tidak perlu (jika ada) supaya build lebih aman
+          sed -i '/androidResources {/,/^    }/d' app/build.gradle.kts || true
+          ls
+
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Siapkan Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-35" "build-tools;35.0.0" > /dev/null 2>&1 || true
+
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
 
-      - name: Extract robot-wajah.Zip
-        run: |
-          ls -la
-          mkdir -p extracted_project
-          unzip -o "robot-wajah" -d extracted_project
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace --console=plain > build.log 2>&1
 
-      - name: Find Android Root & Build APK
+      - name: Ringkasan hasil
+        if: always()
         run: |
-          GRADLE_ROOT=""
-          for f in $(find extracted_project -maxdepth 5 -name "gradlew" -o -name "settings.gradle.kts" -o -name "settings.gradle" -o -name "build.gradle.kts" -o -name "build.gradle"); do
-            dir=$(dirname "$f")
-            if [ -d "$dir/app" ]; then
-              GRADLE_ROOT="$dir"
-              break
+          {
+            echo '### Hasil build'
+            if ls app/build/outputs/apk/debug/*.apk >/dev/null 2>&1; then
+              echo 'BERHASIL. APK sudah dibuat.'
+            else
+              echo 'GAGAL. Baris error:'
+              echo '```'
+              grep -E '^e: |error:|What went wrong|Execution failed|Could not' -A4 build.log | head -60
+              echo '```'
+              echo 'Akhir log:'
+              echo '```'
+              tail -n 30 build.log
+              echo '```'
             fi
-          done
+          } >> "$GITHUB_STEP_SUMMARY"
 
-          if [ -z "$GRADLE_ROOT" ]; then
-            echo "Root proyek Android (folder yang berisi Gradle + app/) tidak ditemukan."
-            find extracted_project -maxdepth 4
-            exit 1
-          fi
-
-          echo "Root proyek ditemukan di: $GRADLE_ROOT"
-          cd "$GRADLE_ROOT"
-
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
-
-      - name: Upload APK Artifact
+      - name: Simpan log build
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: RobotWajah-Debug-APK
-          path: "**/app/build/outputs/apk/debug/app-debug.apk"
+          name: build-log
+          path: build.log
+
+      - name: Simpan APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RobotWajah-APK
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Rilis APK (unduh langsung dari tab Releases)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: terbaru
+          name: Robot Wajah (terbaru)
+          files: app/build/outputs/apk/debug/*.apk
