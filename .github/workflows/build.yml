@@ -19,6 +19,11 @@ jobs:
           if [ -f robot-wajah.zip ]; then unzip -q -o robot-wajah.zip -d .; fi
           # buang blok yang tidak perlu (jika ada) supaya build lebih aman
           sed -i '/androidResources {/,/^    }/d' app/build.gradle.kts || true
+          # tambal bentrok nama setGender (berlaku walau ZIP lama yang terbaca)
+          D=app/src/main/java/com/robotwajah/app
+          sed -i 's/fun setGender(g: String)/fun changeGender(g: String)/' $D/FaceController.kt || true
+          sed -i 's/face.setGender(it)/face.changeGender(it)/' $D/MainActivity.kt || true
+          grep -rn "Gender" $D | head
           ls
 
       - uses: actions/setup-java@v4
